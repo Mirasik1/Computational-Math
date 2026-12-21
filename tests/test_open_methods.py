@@ -6,6 +6,8 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from methods.fixed_point import fixed_point
 from methods.secant import secant
+from methods.bisection import bisection
+from methods.false_position import false_position
 
 SET_F = {
     "P1": dict(f=lambda x: x**3 - 5*x**2 + 9*x - 5,
@@ -89,6 +91,62 @@ class TestOpenMethods(unittest.TestCase):
         r = fixed_point(lambda x: 1, lambda x: x + 0.5, 0, problem="P1",
                         tol=0.5, max_iter=3)
         self.assertEqual((r["status"], len(r["approximations"])), ("max_iter", 3))
+
+
+class TestBracketingMethods(unittest.TestCase):
+    METHODS = ((bisection, "Bisection"), (false_position, "False position"))
+
+    def test_all_set_f_runs(self):
+        roots = {"P1": 1, "P2": 0.14427, "P3": 6, "P4": -3}
+        for method, name in self.METHODS:
+            for p, d in SET_F.items():
+                with self.subTest(method=name, problem=p):
+                    r = method(d["f"], d["a"], d["b"], problem=p)
+                    self.assertEqual(set(r), KEYS)
+                    self.assertEqual((r["method"], r["problem"]), (name, p))
+                    self.assertEqual(r["initial"], [d["a"], d["b"]])
+                    self.assertLessEqual(len(r["approximations"]), 200)
+                    self.assertEqual(r["root"], r["approximations"][-1])
+                    # False position is very slow on the triple root of P3.
+                    if (name, p) == ("False position", "P3"):
+                        self.assertEqual(r["status"], "max_iter")
+                    else:
+                        self.assertEqual(r["status"], "converged")
+                        self.assertAlmostEqual(r["root"], roots[p], delta=1e-4)
+
+    def test_endpoint_root(self):
+        for method, _ in self.METHODS:
+            for a, b in ((2, 5), (-1, 2)):
+                r = method(lambda x: x - 2, a, b, problem="P1")
+                self.assertEqual(
+                    (r["status"], r["approximations"], r["root"]),
+                    ("converged", [], 2))
+
+    def test_no_bracket(self):
+        for method, _ in self.METHODS:
+            r = method(lambda x: x * x + 1, -1, 1, problem="P1")
+            self.assertEqual(
+                (r["status"], r["approximations"], r["root"]),
+                ("no_bracket", [], None))
+
+    def test_small_max_iter(self):
+        d = SET_F["P2"]
+        for method, _ in self.METHODS:
+            r = method(d["f"], d["a"], d["b"], problem="P2", max_iter=2)
+            self.assertEqual(
+                (r["status"], len(r["approximations"])), ("max_iter", 2))
+
+    def test_division_by_zero(self):
+        for method, _ in self.METHODS:
+            r = method(lambda x: 1 / x, -1, 1, problem="P1")
+            self.assertEqual(
+                (r["status"], r["approximations"]), ("failed", [0.0]))
+
+    def test_diverged(self):
+        for method, _ in self.METHODS:
+            r = method(lambda x: x - 2e12, 0, 5e12, problem="P1")
+            self.assertEqual(
+                (r["status"], len(r["approximations"])), ("diverged", 1))
 
 
 if __name__ == "__main__":
